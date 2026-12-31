@@ -476,7 +476,10 @@ def build_fingerprint_runtime(request, addon, work, out):
     if not builder.is_file():
         raise ValueError('selected device has no fingerprint runtime builder')
     firmware = work / 'fingerprint-firmware'
-    run(sys.executable, Path(request['device']) / 'scripts/stage-fingerprint-firmware.py', firmware)
+    # A macOS image without the stock fingerprint TAs boots but cannot enroll
+    # Touch ID; require them instead of silently skipping (issue #387).
+    run(sys.executable, Path(request['device']) / 'scripts/stage-fingerprint-firmware.py', firmware,
+        env=dict(os.environ, UNIXNU_REQUIRE_FINGERPRINT_TA='1'))
     run(sys.executable, builder, fingerprint)
     # sheng Touch ID only: keep the BiometricKit daemon and its /usr/libexec
     # union-mount copy plus the FPC TA firmware. The legacy Finger ID/Xiaomi

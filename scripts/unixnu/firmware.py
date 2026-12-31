@@ -55,6 +55,28 @@ def ensure_clean_defines_cache(fd, defines):
     return stamp, desired
 
 
+def run_preflight(ctx, uefi, only=None):
+    """Run board.toml [firmware] preflight scripts.
+
+    The payload/runtime step stages device firmware assets extracted by these
+    scripts (for example fingerprint TAs), so callers may run just the
+    extraction entries (``only``) before runtime.prepare; ``build`` later runs
+    the complete list, and the extraction scripts are idempotent.
+    """
+    fw, _ = uefi_config(ctx, uefi)
+    for entry in [] if ctx.args.skip_preflight else fw.get('preflight', []):
+        parts = shlex.split(entry)
+        raw = parts[0]
+        if only is not None and Path(raw).name not in only:
+            continue
+        if raw.startswith('device:'):
+            script = ctx.device / raw[len('device:'):]
+        else:
+            script = Path(raw) if Path(raw).is_absolute() else ctx.tree / raw
+        run(['python3', script, *parts[1:]], cwd=ctx.tree,
+            env=dict(os.environ, UNIXNU_UEFI=str(uefi), UNIXNU_DEVICE=str(ctx.device)), log_file=ctx.logs / 'firmware-preflight.log')
+
+
 def build(ctx, modules, uefi, edk2, target='DEBUG'):
     log(f'firmware: {uefi.name}')
     fw, config = uefi_config(ctx, uefi)
@@ -65,15 +87,7 @@ def build(ctx, modules, uefi, edk2, target='DEBUG'):
         # Upstream Mu-Silicium submodules the board needs (Mu_Basecore is provided separately).
         log('firmware: initializing submodules of the Mu-Silicium checkout')
         run(['git', '-C', uefi, 'submodule', 'update', '--init', '--depth', '1', '--', *fw['submodules']])
-    for entry in [] if ctx.args.skip_preflight else fw.get('preflight', []):
-        parts = shlex.split(entry)
-        raw = parts[0]
-        if raw.startswith('device:'):
-            script = ctx.device / raw[len('device:'):]
-        else:
-            script = Path(raw) if Path(raw).is_absolute() else ctx.tree / raw
-        run(['python3', script, *parts[1:]], cwd=ctx.tree,
-            env=dict(os.environ, UNIXNU_UEFI=str(uefi), UNIXNU_DEVICE=str(ctx.device)), log_file=ctx.logs / 'firmware-preflight.log')
+    run_preflight(ctx, uefi)
     defines = {'FD_BASE': hex(base), 'FD_SIZE': hex(size), 'FD_BLOCKS': str(size // 0x1000)}
     defines.update({key: str(value) for key, value in fw.get('defines', {}).items()})
     defines.update(parse_extra_defines(os.environ.get('UNIXNU_FIRMWARE_DEFINES', '')))

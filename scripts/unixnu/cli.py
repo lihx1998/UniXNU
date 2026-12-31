@@ -178,6 +178,14 @@ def cmd_build(ctx):
     modules = prepare(ctx, steps + (['kernel'] if 'prelink' in steps else []))
     if 'kernel' in steps:
         kernel.preflight(ctx)
+    early_runtime = ctx.board.get('payload', {}).get('runtime') or {}
+    if ('firmware' in steps and ('payload' in steps or 'runtime' in steps)
+            and (early_runtime.get('firmware_tools') or early_runtime.get('fingerprint'))):
+        # The payload runtime stages assets extracted by the firmware preflight
+        # (fingerprint TAs, video/devauth firmware), so extract them before
+        # runtime.prepare. The remaining preflight checks still run in build().
+        firmware.run_preflight(ctx, need_uefi(ctx),
+                               only=('download-sheng-firmware.py', 'extract-sheng-firmware.py'))
     source_gpu_abi = None
     builds_kernel = 'kernel' in steps or 'prelink' in steps
     if 'payload' in steps:
